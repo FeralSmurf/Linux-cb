@@ -1,0 +1,12 @@
+🚀 The Final Checklist for You:
+
+   1. Cubic Terminal Phase:
+       * Place cb_inventory.py, casa_buna.jpg, icon.png, and your service_account.json into /root/.
+       * Run bash my_chroot_commands_xfce4.
+   2. Cubic Options Phase:
+       * Bootloader: Click on the grub.cfg or boot parameters and add this exact string:
+          auto=true priority=critical preseed/file=/cdrom/preseed.cfg
+       * Files: Ensure preseed.cfg is added to the root of the ISO.
+   3. The "App" Connection:
+       * Ensure your Google Service Account has "Editor" access to the Google Sheet.
+       * Verify that /etc/cb-inventory/service_account.json is present in the final ISO.

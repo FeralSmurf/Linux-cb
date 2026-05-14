@@ -1,0 +1,6 @@
+# Prevent committing log files
+*.log
+*.iso
+*.exe
+*.msi
+*.idea

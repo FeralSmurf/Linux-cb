@@ -1,0 +1,305 @@
+#!/bin/bash
+# Ask user to confirm images are placed correctly
+echo 
+echo 
+echo "Best of luck! You are going to need it..."
+echo 
+echo 
+
+# Verify required files exist in /root before starting
+MISSING_FILES=()
+[ ! -f /root/cb_inventory.py ] && MISSING_FILES+=("cb_inventory.py")
+[ ! -f /root/casa_buna.jpg ] && MISSING_FILES+=("casa_buna.jpg")
+[ ! -f /root/icon.png ] && MISSING_FILES+=("icon.png")
+[ ! -f /root/service_account.json ] && MISSING_FILES+=("service_account.json")
+
+if [ ${#MISSING_FILES[@]} -ne 0 ]; then
+    echo "--------------------------------------------------------"
+    echo "ERROR: Missing files in /root/"
+    for file in "${MISSING_FILES[@]}"; do
+        echo "  [MISSING] $file"
+    done
+    echo "Please drag and drop these files into the Cubic terminal."
+    echo "--------------------------------------------------------"
+    exit 1
+fi
+
+echo "All required files found. Continuing setup..."
+
+# Everything below runs only after verification
+
+
+# Function to retry commands that might fail due to network issues
+retry() {
+    local n=1
+    local max=3
+    local delay=5
+    while true; do
+        "$@" && break || {
+            if [[ $n -lt $max ]]; then
+                ((n++))
+                echo "Command failed. Attempt $n/$max in $delay seconds..."
+                sleep $delay
+            else
+                echo "The command has failed after $n attempts."
+                return 1
+            fi
+        }
+    done
+}
+
+# Update package list with retries
+retry apt update
+retry apt install -y software-properties-common python3-pip python3-venv openssl dmidecode
+retry apt update
+
+# Install Google API Libraries for the Inventory Reporter
+retry pip3 install --break-system-packages google-api-python-client google-auth google-auth-httplib2 google-auth-oauthlib
+
+# 2. Install AnyDesk
+wget -qO- https://keys.anydesk.com/repos/DEB-GPG-KEY | gpg --dearmor | tee /etc/apt/trusted.gpg.d/anydesk.gpg > /dev/null
+echo "deb http://deb.anydesk.com/ all main" | tee /etc/apt/sources.list.d/anydesk.list
+retry apt update
+retry apt install -y anydesk
+
+# Pre-initialize AnyDesk config to avoid first-run hangs
+mkdir -p /etc/anydesk
+echo "ad.ro.id=1" > /etc/anydesk/system.conf
+
+# 5. Install Flatpak
+retry apt install -y flatpak
+
+# 6. Add Flathub repository
+retry flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+
+# 7. Install Teams for Linux via Flatpak (Non-interactive)
+retry flatpak install -y --non-interactive flathub com.github.IsmaelMartinez.teams_for_linux
+
+# 8. Install Materia Theme and Papirus Icons
+apt install -y materia-gtk-theme papirus-icon-theme
+
+# 9. Add user elevcasabuna and set password
+useradd -m -s /bin/bash -G sudo,audio,video,plugdev,netdev elevcasabuna
+echo "elevcasabuna:CasaBuna123" | chpasswd
+
+# 10. SETUP INVENTORY REPORTER
+mkdir -p /etc/cb-inventory
+mv /root/cb_inventory.py /usr/local/bin/cb_inventory.py
+mv /root/service_account.json /etc/cb-inventory/service_account.json
+chmod +x /usr/local/bin/cb_inventory.py
+chmod 600 /etc/cb-inventory/service_account.json
+
+# Create Desktop Shortcut for Inventory Reporter
+cat > /usr/share/applications/cb-inventory.desktop << 'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Casa Buna Inventory
+Comment=Report hardware to Google Sheets
+Exec=sudo /usr/local/bin/cb_inventory.py
+Icon=utilities-terminal
+Terminal=true
+Categories=System;
+EOF
+
+# Copy shortcut to Desktop for the volunteer
+mkdir -p /etc/skel/Desktop
+cp /usr/share/applications/cb-inventory.desktop /etc/skel/Desktop/
+chmod +x /etc/skel/Desktop/cb-inventory.desktop
+# Mark as trusted for XFCE
+gio set /etc/skel/Desktop/cb-inventory.desktop metadata::trusted true 2>/dev/null || true
+
+# 11. Enable Autologin for elevcasabuna
+mkdir -p /etc/lightdm/lightdm.conf.d
+cat > /etc/lightdm/lightdm.conf.d/99-autologin.conf << 'EOF'
+[Seat:*]
+autologin-user=elevcasabuna
+autologin-user-timeout=0
+EOF
+
+
+# THEME AND PANEL CONFIG
+
+
+# 1. Create System-Wide Config Directories
+mkdir -p /etc/xdg/xfce4/xfconf/xfce-perchannel-xml
+mkdir -p /usr/share/backgrounds/custom
+mkdir -p /usr/share/pixmaps
+mkdir -p /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml
+
+mkdir -p /etc/skel/.config/xfce4/panel/launcher-2
+mkdir -p /etc/skel/.config/xfce4/panel/launcher-3
+mkdir -p /etc/skel/.config/xfce4/panel/launcher-4
+mkdir -p /etc/skel/.config/xfce4/panel/launcher-18
+
+
+# 2. Move files to reliable system paths
+mv -f /root/casa_buna.jpg /usr/share/backgrounds/custom/casa_buna.jpg 2>/dev/null || true
+mv -f /root/icon.png /usr/share/pixmaps/start.png 2>/dev/null || true
+
+
+# 3. OPEN ACCESS TO ALL USERS
+chown -R root:root /usr/share/backgrounds/custom
+chown root:root /usr/share/pixmaps/start.png
+chmod 755 /usr/share/backgrounds/custom
+chmod 755 /usr/share/pixmaps
+chmod 644 /usr/share/backgrounds/custom/casa_buna.jpg 2>/dev/null || true
+chmod 644 /usr/share/pixmaps/start.png 2>/dev/null || true
+
+
+# 4. Force Global Wallpaper (No solid color overrides)
+cat > /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-desktop" version="1.0">
+  <property name="backdrop" type="empty">
+    <property name="screen0" type="empty">
+      <property name="monitor0" type="empty">
+        <property name="image-path" type="string" value="/usr/share/backgrounds/custom/casa_buna.jpg"/>
+        <property name="image-style" type="int" value="4"/>
+        <property name="workspace0" type="empty">
+          <property name="image-style" type="int" value="4"/>
+          <property name="last-image" type="string" value="/usr/share/backgrounds/custom/casa_buna.jpg"/>
+        </property>
+        <property name="workspace1" type="empty">
+          <property name="image-style" type="int" value="4"/>
+          <property name="last-image" type="string" value="/usr/share/backgrounds/custom/casa_buna.jpg"/>
+        </property>
+      </property>
+    </property>
+  </property>
+</channel>
+EOF
+
+
+# 5. Force Panel Configuration (60px, Icons separated by separators)
+cat > /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-panel" version="1.0">
+  <property name="panels" type="array">
+    <value type="int" value="1"/>
+  </property>
+  <property name="panel-1" type="empty">
+    <property name="size" type="uint" value="60"/>
+    <property name="position" type="string" value="p=6;x=0;y=0"/>
+    <property name="position-locked" type="bool" value="true"/>
+    <property name="plugin-ids" type="array">
+      <value type="int" value="1"/>
+      <value type="int" value="2"/>
+      <value type="int" value="3"/>
+      <value type="int" value="4"/>
+      <value type="int" value="5"/>
+      <value type="int" value="6"/>
+      <value type="int" value="15"/>
+      <value type="int" value="7"/>
+    </property>
+  </property>
+  <property name="plugins" type="empty">
+    <property name="plugin-1" type="string" value="whiskermenu">
+      <property name="button-icon" type="string" value="/usr/share/pixmaps/start.png"/>
+      <property name="show-button-title" type="bool" value="false"/>
+    </property>
+    <property name="plugin-2" type="string" value="launcher">
+      <property name="items" type="array">
+        <value type="string" value="firefox.desktop"/>
+      </property>
+    </property>
+    <property name="plugin-3" type="string" value="launcher">
+      <property name="items" type="array">
+        <value type="string" value="anydesk.desktop"/>
+      </property>
+    </property>
+    <property name="plugin-4" type="string" value="launcher">
+      <property name="items" type="array">
+        <value type="string" value="teams.desktop"/>
+      </property>
+    </property>
+    <property name="plugin-5" type="string" value="separator">
+      <property name="expand" type="bool" value="true"/>
+      <property name="style" type="int" value="0"/>
+    </property>
+    <property name="plugin-6" type="string" value="tasklist"/>
+    <property name="plugin-7" type="string" value="systray"/>
+    <property name="plugin-15" type="string" value="separator">
+      <property name="style" type="int" value="0"/>
+    </property>
+  </property>
+</channel>
+EOF
+
+
+# 6. Apply Materia Theme and Papirus Icons
+cat > /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xsettings" version="1.0">
+  <property name="Net" type="empty">
+    <property name="ThemeName" type="string" value="Materia"/>
+    <property name="IconThemeName" type="string" value="Papirus"/>
+  </property>
+</channel>
+EOF
+
+
+# 7. Create Launcher Config files in /etc/skel
+# Individual folders for individual launchers
+mkdir -p /etc/skel/.config/xfce4/panel/launcher-2
+mkdir -p /etc/skel/.config/xfce4/panel/launcher-3
+mkdir -p /etc/skel/.config/xfce4/panel/launcher-4
+
+cat > /etc/skel/.config/xfce4/panel/launcher-2/firefox.desktop << 'EOF'
+[Desktop Entry]
+Type=Application
+Exec=firefox
+Icon=firefox
+Name=Firefox
+EOF
+
+cat > /etc/skel/.config/xfce4/panel/launcher-3/anydesk.desktop << 'EOF'
+[Desktop Entry]
+Type=Application
+Exec=anydesk
+Icon=anydesk
+Name=AnyDesk
+EOF
+
+cat > /etc/skel/.config/xfce4/panel/launcher-4/teams.desktop << 'EOF'
+[Desktop Entry]
+Type=Application
+Exec=flatpak run com.github.IsmaelMartinez.teams_for_linux
+Icon=com.github.IsmaelMartinez.teams_for_linux
+Name=Teams
+EOF
+
+
+# 8. Copy defaults so NEW USERS inherit everything
+cp /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/*.xml \
+   /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/
+
+
+# 9. Propagate to ALL existing home directories (Active User Fix)
+for user_home in /home/* /root; do
+    if [ -d "$user_home" ]; then
+        echo "Syncing config for $user_home..."
+        mkdir -p "$user_home/.config/xfce4/xfconf/xfce-perchannel-xml"
+        mkdir -p "$user_home/.config/xfce4/panel"
+
+        # Sync the panel XML
+        cp /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml "$user_home/.config/xfce4/xfconf/xfce-perchannel-xml/"
+        
+        # Sync all launchers
+        cp -r /etc/skel/.config/xfce4/panel/launcher-* "$user_home/.config/xfce4/panel/"
+        
+        # Clean up legacy/broken files in the active user's folder
+        rm -f "$user_home/.config/xfce4/panel/launcher-18/appfinder.desktop" 2>/dev/null || true
+        
+        # Fix ownership
+        owner=$(stat -c '%U:%G' "$user_home")
+        chown -R "$owner" "$user_home/.config/xfce4"
+    fi
+done
+
+
+# 10. Final Permissions for system defaults
+chmod -R 755 /etc/xdg/xfce4/xfconf
+chmod 644 /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/*.xml
+chmod -R 755 /etc/skel/.config
+
